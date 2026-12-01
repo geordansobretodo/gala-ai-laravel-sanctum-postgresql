@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Log;
 
 class GalaPlannerService
 {
-    public function generateItinerary(string $location, int $totalDays, string $place, string $totalGuest): array
+    public function generateItinerary(string $location, int $totalDays, string $place, string $totalGuest, array $preferences = []): array
     {
         if (strtolower($totalGuest) === 'solo') {
             $totalGuest = 'solo individual';
@@ -18,9 +18,11 @@ class GalaPlannerService
         $openAiKey = config('services.openai.key');
 
         if (! empty($openAiKey)) {
-            $prompt = "Generate a {$totalDays}-day travel itinerary for {$location}, Philippines for {$totalGuest} focusing on {$place}. "
-                .'Return strict JSON with keys: "hotels" (array of objects with hotel_name, hotel_address, price_per_night, rating, description) '
-                .'and "itinerary" (object keyed by day_1, day_2, etc., each containing places_to_visit array with place_name, place_details, ticket_pricing, rating, best_time_to_visit, time_to_travel).';
+            $preferenceContext = $this->formatPreferencesPrompt($preferences);
+            $prompt = "Generate a {$totalDays}-day travel itinerary for {$location}, Philippines for {$totalGuest} focusing on {$place}."
+                .$preferenceContext
+                .' Return strict JSON with keys: "hotels" (array of objects with hotel_name, hotel_address, price_per_night, rating, description) '
+                .'and "itinerary" (object keyed by day_1, day_2, etc., each containing theme and places_to_visit array with place_name, place_details, ticket_pricing, rating, best_time_to_visit, time_to_travel).';
 
             try {
                 $response = Http::withToken($openAiKey)
@@ -51,7 +53,7 @@ class GalaPlannerService
         return $this->catalogItinerary($location);
     }
 
-    public function getRecommendations(string $province, string $place, string $budget, string $totalGuest): array
+    public function getRecommendations(string $province, string $place, string $budget, string $totalGuest, array $preferences = []): array
     {
         $googleKey = config('services.google_maps.key');
 
@@ -89,7 +91,7 @@ class GalaPlannerService
             }
         }
 
-        return $this->catalogRecommendations($province);
+        return $this->catalogRecommendations($province, $preferences);
     }
 
     private function catalogItinerary(string $location): array
@@ -97,9 +99,54 @@ class GalaPlannerService
         return $this->catalogEntry($location)?->itinerary ?? ['hotels' => [], 'itinerary' => []];
     }
 
-    private function catalogRecommendations(string $location): array
+    private function catalogRecommendations(string $location, array $preferences = []): array
     {
-        return $this->catalogEntry($location)?->recommendations ?? [];
+        $items = $this->catalogEntry($location)?->recommendations ?? [];
+        $preferredTypes = $preferences['preferred_place_types'] ?? [];
+
+        if (! is_array($preferredTypes) || $preferredTypes === [] || $items === []) {
+            return $items;
+        }
+
+        $preferredLookup = array_flip(array_map('mb_strtolower', $preferredTypes));
+        usort($items, function (array $a, array $b) use ($preferredLookup): int {
+            $aMatch = isset($preferredLookup[mb_strtolower((string) ($a['type'] ?? ''))]) ? 0 : 1;
+            $bMatch = isset($preferredLookup[mb_strtolower((string) ($b['type'] ?? ''))]) ? 0 : 1;
+
+            return $aMatch <=> $bMatch;
+        });
+
+        return $items;
+    }
+
+    private function formatPreferencesPrompt(array $preferences): string
+    {
+        if (empty($preferences)) {
+            return '';
+        }
+
+        $parts = [];
+        if (! empty($preferences['preferred_themes']) && is_array($preferences['preferred_themes'])) {
+            $parts[] = 'Preferred themes: '.implode(', ', $preferences['preferred_themes']);
+        }
+        if (! empty($preferences['preferred_place_types']) && is_array($preferences['preferred_place_types'])) {
+            $parts[] = 'Preferred place types: '.implode(', ', $preferences['preferred_place_types']);
+        }
+        if (! empty($preferences['travel_pace'])) {
+            $parts[] = 'Travel pace: '.$preferences['travel_pace'];
+        }
+        if (! empty($preferences['budget_range'])) {
+            $parts[] = 'Typical budget: '.$preferences['budget_range'];
+        }
+        if (! empty($preferences['notes'])) {
+            $parts[] = 'Traveler notes: '.$preferences['notes'];
+        }
+
+        if ($parts === []) {
+            return '';
+        }
+
+        return ' Tailor the itinerary to these traveler preferences: '.implode('; ', $parts).'.';
     }
 
     private function catalogEntry(string $location): ?PlannerCatalog

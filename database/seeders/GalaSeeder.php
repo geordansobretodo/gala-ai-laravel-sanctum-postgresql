@@ -119,6 +119,29 @@ class GalaSeeder extends Seeder
                 'Restaurant & Cafe', 'Park & Nature', 'Museum & Heritage', 'Shopping & Nightlife',
             ],
             'gender' => ['Male', 'Female', 'Non-binary'],
+            'theme' => [
+                'Adventure & Outdoor',
+                'Beach & Island Hopping',
+                'Culture & Heritage',
+                'Food & Culinary',
+                'Nature & Eco-Tourism',
+                'Relaxation & Wellness',
+                'Photography & Scenic',
+                'Shopping & Nightlife',
+                'Family-Friendly Fun',
+                'Staycation & Luxury',
+            ],
+            'pace' => [
+                'Relaxed (1-2 spots/day)',
+                'Balanced (3-4 spots/day)',
+                'Packed (5+ spots/day)',
+            ],
+            'budget_range' => [
+                'Budget (Under PHP 5,000)',
+                'Mid-Range (PHP 5,000 - 15,000)',
+                'Comfort (PHP 15,000 - 30,000)',
+                'Luxury (PHP 30,000+)',
+            ],
         ];
 
         foreach ($options as $type => $values) {

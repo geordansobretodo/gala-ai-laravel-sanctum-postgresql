@@ -35,4 +35,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/profile', [ProfileController::class, 'updateAccount']);
     Route::put('/profile/password', [ProfileController::class, 'updatePassword']);
     Route::post('/profile/avatar', [ProfileController::class, 'uploadAvatar']);
+
+    // Travel Preferences Onboarding & Management
+    Route::get('/preferences', [ProfileController::class, 'preferences']);
+    Route::put('/preferences', [ProfileController::class, 'updatePreferences']);
+    Route::post('/preferences/skip', [ProfileController::class, 'skipPreferences']);
 });

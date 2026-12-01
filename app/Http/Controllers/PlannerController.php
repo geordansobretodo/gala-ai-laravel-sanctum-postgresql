@@ -28,6 +28,9 @@ class PlannerController extends Controller
             'genders' => ($options->get('gender') ?? collect())
                 ->pluck('value')
                 ->values(),
+            'themes' => ($options->get('theme') ?? collect())->pluck('value')->values(),
+            'paces' => ($options->get('pace') ?? collect())->pluck('value')->values(),
+            'budget_ranges' => ($options->get('budget_range') ?? collect())->pluck('value')->values(),
         ]);
     }
 
@@ -75,11 +78,14 @@ class PlannerController extends Controller
             ],
         ]);
 
+        $preferences = $request->user()?->travel_preferences ?? [];
+
         $itinerary = $this->plannerService->generateItinerary(
             $data['location'],
             (int) $data['total_days'],
             $data['place'],
-            $data['total_guest']
+            $data['total_guest'],
+            is_array($preferences) ? $preferences : []
         );
 
         return response()->json([
@@ -116,11 +122,14 @@ class PlannerController extends Controller
             ],
         ]);
 
+        $preferences = $request->user()?->travel_preferences ?? [];
+
         $results = $this->plannerService->getRecommendations(
             $data['province'],
             $data['place'],
             $data['budget'],
-            $data['total_guest']
+            $data['total_guest'],
+            is_array($preferences) ? $preferences : []
         );
 
         return response()->json([

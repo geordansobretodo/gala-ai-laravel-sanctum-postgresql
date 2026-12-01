@@ -23,6 +23,8 @@ use Laravel\Sanctum\HasApiTokens;
     'address',
     'account_status',
     'avatar_path',
+    'travel_preferences',
+    'preferences_completed_at',
 ])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -30,7 +32,7 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, HasApiTokens;
 
-    protected $appends = ['age', 'avatar_url'];
+    protected $appends = ['age', 'avatar_url', 'needs_preferences_onboarding'];
 
     protected function casts(): array
     {
@@ -38,7 +40,14 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'birthdate' => 'date:Y-m-d',
             'password' => 'hashed',
+            'travel_preferences' => 'array',
+            'preferences_completed_at' => 'datetime',
         ];
+    }
+
+    public function getNeedsPreferencesOnboardingAttribute(): bool
+    {
+        return $this->preferences_completed_at === null;
     }
 
     public function getAgeAttribute(): ?int

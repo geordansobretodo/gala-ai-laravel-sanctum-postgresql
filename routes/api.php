@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PlannerController;
 use App\Http\Controllers\ProfileController;
@@ -9,6 +10,7 @@ use Illuminate\Support\Facades\Route;
 
 // Public Auth Routes
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/auth/google', [GoogleAuthController::class, 'login']);
 Route::post('/register', [AuthController::class, 'register']);
 
 // Public Dynamic Home Assets & Planner Options

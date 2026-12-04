@@ -1,0 +1,54 @@
+name: Bug Report
+description: Report a bug in the Laravel API or Expo/React Native app
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0 - Critical
+        - P1 - High
+        - P2 - Medium
+        - P3 - Low
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Environment / Platform
+      options:
+        - Laravel API (Local)
+        - Laravel API (Staging / Production)
+        - Expo Web
+        - Expo Go / iOS
+        - Expo Go / Android
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open...
+        2. Tap / Send request to...
+        3. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      placeholder: Expected 200 OK with Sanctum token, got 404 Not Found.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots (Optional)
+      render: shell

@@ -1,0 +1,69 @@
+name: Task / Feature
+description: Create a backlog or sprint task for GALA.ai
+title: "[Task]: "
+labels: ["task"]
+body:
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0 - Critical
+        - P1 - High
+        - P2 - Medium
+        - P3 - Low
+    validations:
+      required: true
+
+  - type: dropdown
+    id: team_role
+    attributes:
+      label: Team Role
+      options:
+        - Project Lead
+        - Backend Dev
+        - Mobile Dev
+        - QA / DevOps
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Auth / Sanctum / Google OAuth
+        - Home & Dynamic Content
+        - AI Trip Planner & Recommendations
+        - Travel Preferences & Profile
+        - Saved Places / Calendar
+        - CI / DevOps / Docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What needs to be built, wired, or fixed?
+      placeholder: e.g., Register POST /api/auth/google in routes/api.php and verify GoogleAuthTest passes.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Checklist of what must be true before moving this card to Done.
+      value: |
+        - [ ] Implementation matches API contract / UI spec
+        - [ ] Tests or typecheck pass (`php artisan test` / `npx tsc --noEmit`)
+        - [ ] Reviewed by Project Lead
+    validations:
+      required: true
+
+  - type: input
+    id: related_files
+    attributes:
+      label: Related Files / Endpoints (Optional)
+      placeholder: e.g., routes/api.php, src/api/endpoints.ts

@@ -8,10 +8,12 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SavedPlaceController;
 use Illuminate\Support\Facades\Route;
 
-// Public Auth Routes
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/auth/google', [GoogleAuthController::class, 'login']);
-Route::post('/register', [AuthController::class, 'register']);
+// Public Auth Routes (rate-limited)
+Route::middleware('throttle:auth')->group(function () {
+    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/auth/google', [GoogleAuthController::class, 'login']);
+    Route::post('/register', [AuthController::class, 'register']);
+});
 
 // Public Dynamic Home Assets & Planner Options
 Route::get('/trending-places', [HomeController::class, 'trendingPlaces']);
@@ -24,9 +26,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/user', [AuthController::class, 'user']);
 
-    // AI Trip Planner & Recommendations
-    Route::post('/planner/itinerary', [PlannerController::class, 'itinerary']);
-    Route::post('/planner/recommendations', [PlannerController::class, 'recommendations']);
+    // AI Trip Planner & Recommendations (rate-limited)
+    Route::middleware('throttle:planner-ai')->group(function () {
+        Route::post('/planner/itinerary', [PlannerController::class, 'itinerary']);
+        Route::post('/planner/recommendations', [PlannerController::class, 'recommendations']);
+    });
 
     // Saved Calendar Places
     Route::get('/places', [SavedPlaceController::class, 'index']);

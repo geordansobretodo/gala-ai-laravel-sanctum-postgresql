@@ -55,43 +55,318 @@ class GalaPlannerService
 
     public function getRecommendations(string $province, string $place, string $budget, string $totalGuest, array $preferences = []): array
     {
-        $googleKey = config('services.google_maps.key');
-
-        if (! empty($googleKey)) {
-            $query = trim("{$place} in {$province}, Philippines");
-            try {
-                $response = Http::timeout(15)->get('https://maps.googleapis.com/maps/api/place/textsearch/json', [
-                    'query' => $query,
-                    'key' => $googleKey,
-                ]);
-
-                if ($response->successful() && is_array($response->json('results'))) {
-                    $results = [];
-                    foreach (array_slice($response->json('results'), 0, 10) as $item) {
-                        $name = $item['name'] ?? 'Place';
-                        $results[] = [
-                            'name' => $name,
-                            'lat' => $item['geometry']['location']['lat'] ?? 0,
-                            'lng' => $item['geometry']['location']['lng'] ?? 0,
-                            'address' => $item['formatted_address'] ?? '',
-                            'type' => $item['types'][0] ?? $place,
-                            'location' => $item['vicinity'] ?? $province,
-                            'description' => 'Rated '.($item['rating'] ?? 'N/A').' based on '.($item['user_ratings_total'] ?? '0').' reviews.',
-                            'link' => 'https://www.google.com/maps/search/?api=1&query='.urlencode($name.' '.$province),
-                        ];
-                    }
-                    if (! empty($results)) {
-                        return $results;
-                    }
-                }
-            } catch (ConnectionException $exception) {
-                Log::warning('Google Places request failed; using planner catalog content.', [
-                    'error' => $exception->getMessage(),
-                ]);
+        if (config('services.openstreetmap.enabled', true)) {
+            $osmResults = $this->fetchOpenStreetMapPlaces($province, $place, $preferences);
+            if ($osmResults !== []) {
+                return $osmResults;
             }
         }
 
         return $this->catalogRecommendations($province, $preferences);
+    }
+
+    private function fetchOpenStreetMapPlaces(string $province, string $place, array $preferences = []): array
+    {
+        $nominatimUrl = rtrim((string) config('services.openstreetmap.nominatim_url', 'https://nominatim.openstreetmap.org'), '/');
+        $overpassUrl = (string) config('services.openstreetmap.overpass_url', 'https://overpass-api.de/api/interpreter');
+        $webUrl = rtrim((string) config('services.openstreetmap.web_url', 'https://www.openstreetmap.org'), '/');
+        $userAgent = (string) config('services.openstreetmap.user_agent', 'GALA.ai/1.0 (https://gala.ai)');
+
+        try {
+            $center = $this->geocodeWithNominatim($nominatimUrl, $userAgent, $province);
+
+            if ($center !== null) {
+                $overpassResults = $this->queryOverpassPlaces(
+                    $overpassUrl,
+                    $webUrl,
+                    $userAgent,
+                    $center['lat'],
+                    $center['lon'],
+                    $province,
+                    $place,
+                    $preferences
+                );
+                if ($overpassResults !== []) {
+                    return $overpassResults;
+                }
+            }
+
+            return $this->searchNominatimPlaces(
+                $nominatimUrl,
+                $webUrl,
+                $userAgent,
+                $province,
+                $place
+            );
+        } catch (ConnectionException $exception) {
+            Log::warning('OpenStreetMap request failed; using planner catalog content.', [
+                'error' => $exception->getMessage(),
+            ]);
+        }
+
+        return [];
+    }
+
+    private function geocodeWithNominatim(string $nominatimUrl, string $userAgent, string $province): ?array
+    {
+        $response = Http::withHeaders([
+            'User-Agent' => $userAgent,
+            'Accept-Language' => 'en',
+        ])
+            ->timeout(10)
+            ->get("{$nominatimUrl}/search", [
+                'q' => trim("{$province}, Philippines"),
+                'format' => 'jsonv2',
+                'limit' => 1,
+            ]);
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        $first = $response->json('0');
+        if (! is_array($first) || ! isset($first['lat'], $first['lon'])) {
+            return null;
+        }
+
+        return [
+            'lat' => (float) $first['lat'],
+            'lon' => (float) $first['lon'],
+        ];
+    }
+
+    private function queryOverpassPlaces(
+        string $overpassUrl,
+        string $webUrl,
+        string $userAgent,
+        float $lat,
+        float $lon,
+        string $province,
+        string $place,
+        array $preferences = []
+    ): array {
+        $filters = $this->buildOverpassTagFilters($place, $preferences);
+        $clauses = [];
+        foreach ($filters as $filter) {
+            $clauses[] = "nwr(around:15000,{$lat},{$lon})[{$filter}][\"name\"];";
+        }
+
+        $overpassQuery = "[out:json][timeout:15];(\n".implode("\n", $clauses)."\n);out center 15;";
+
+        $response = Http::asForm()
+            ->withHeaders(['User-Agent' => $userAgent])
+            ->timeout(15)
+            ->post($overpassUrl, ['data' => $overpassQuery]);
+
+        if (! $response->successful() || ! is_array($response->json('elements'))) {
+            return [];
+        }
+
+        $results = [];
+        $seen = [];
+
+        foreach ($response->json('elements') as $element) {
+            $tags = $element['tags'] ?? [];
+            $name = trim((string) ($tags['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+
+            $key = mb_strtolower($name);
+            if (isset($seen[$key])) {
+                continue;
+            }
+
+            $itemLat = $element['lat'] ?? $element['center']['lat'] ?? null;
+            $itemLon = $element['lon'] ?? $element['center']['lon'] ?? null;
+            if ($itemLat === null || $itemLon === null) {
+                continue;
+            }
+
+            $seen[$key] = true;
+            $osmType = $element['type'] ?? null;
+            $osmId = $element['id'] ?? null;
+            $link = ($osmType && $osmId)
+                ? "{$webUrl}/{$osmType}/{$osmId}"
+                : "{$webUrl}/?mlat={$itemLat}&mlon={$itemLon}#map=16/{$itemLat}/{$itemLon}";
+
+            $addressParts = array_filter([
+                trim(implode(' ', array_filter([
+                    $tags['addr:housenumber'] ?? null,
+                    $tags['addr:street'] ?? null,
+                ]))),
+                $tags['addr:barangay'] ?? $tags['addr:suburb'] ?? null,
+                $tags['addr:city'] ?? $tags['addr:municipality'] ?? null,
+                $tags['addr:province'] ?? $province,
+            ]);
+
+            $results[] = [
+                'name' => $name,
+                'lat' => (float) $itemLat,
+                'lng' => (float) $itemLon,
+                'address' => implode(', ', $addressParts) ?: $province,
+                'type' => $this->resolveOsmPlaceType($tags, $place),
+                'location' => $tags['addr:city'] ?? $tags['addr:municipality'] ?? $province,
+                'description' => $this->buildOsmDescription($tags, $place),
+                'link' => $link,
+            ];
+
+            if (count($results) >= 10) {
+                break;
+            }
+        }
+
+        return $results;
+    }
+
+    private function searchNominatimPlaces(
+        string $nominatimUrl,
+        string $webUrl,
+        string $userAgent,
+        string $province,
+        string $place
+    ): array {
+        $response = Http::withHeaders([
+            'User-Agent' => $userAgent,
+            'Accept-Language' => 'en',
+        ])
+            ->timeout(15)
+            ->get("{$nominatimUrl}/search", [
+                'q' => trim("{$place} in {$province}, Philippines"),
+                'format' => 'jsonv2',
+                'addressdetails' => 1,
+                'extratags' => 1,
+                'limit' => 10,
+            ]);
+
+        if (! $response->successful() || ! is_array($response->json())) {
+            return [];
+        }
+
+        $results = [];
+        $seen = [];
+
+        foreach ($response->json() as $item) {
+            if (! is_array($item) || ! isset($item['lat'], $item['lon'])) {
+                continue;
+            }
+
+            $name = trim((string) ($item['name'] ?? ''));
+            if ($name === '' && ! empty($item['display_name'])) {
+                $name = trim(explode(',', (string) $item['display_name'])[0]);
+            }
+            if ($name === '') {
+                continue;
+            }
+
+            $key = mb_strtolower($name);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+
+            $itemLat = (float) $item['lat'];
+            $itemLon = (float) $item['lon'];
+            $osmType = $item['osm_type'] ?? null;
+            $osmId = $item['osm_id'] ?? null;
+            $link = ($osmType && $osmId)
+                ? "{$webUrl}/{$osmType}/{$osmId}"
+                : "{$webUrl}/?mlat={$itemLat}&mlon={$itemLon}#map=16/{$itemLat}/{$itemLon}";
+
+            $extratags = is_array($item['extratags'] ?? null) ? $item['extratags'] : [];
+            $address = is_array($item['address'] ?? null) ? $item['address'] : [];
+            $location = $address['city']
+                ?? $address['town']
+                ?? $address['municipality']
+                ?? $address['county']
+                ?? $province;
+
+            $results[] = [
+                'name' => $name,
+                'lat' => $itemLat,
+                'lng' => $itemLon,
+                'address' => $item['display_name'] ?? $province,
+                'type' => ucwords(str_replace('_', ' ', (string) ($item['type'] ?? $place))),
+                'location' => $location,
+                'description' => $this->buildOsmDescription($extratags, $place),
+                'link' => $link,
+            ];
+        }
+
+        return $results;
+    }
+
+    private function buildOverpassTagFilters(string $place, array $preferences = []): array
+    {
+        $categories = array_values(array_unique(array_filter(array_merge(
+            [$place],
+            is_array($preferences['preferred_place_types'] ?? null) ? $preferences['preferred_place_types'] : []
+        ))));
+
+        $filters = [];
+        foreach ($categories as $category) {
+            $lower = mb_strtolower($category);
+            if (str_contains($lower, 'beach') || str_contains($lower, 'resort')) {
+                $filters[] = '"natural"~"beach|coastline"';
+                $filters[] = '"leisure"~"resort|beach_resort"';
+                $filters[] = '"tourism"~"resort|camp_site"';
+            } elseif (str_contains($lower, 'hotel') || str_contains($lower, 'staycation')) {
+                $filters[] = '"tourism"~"hotel|resort|guest_house|hostel|motel|apartment"';
+            } elseif (str_contains($lower, 'restaurant') || str_contains($lower, 'cafe')) {
+                $filters[] = '"amenity"~"restaurant|cafe|food_court"';
+            } elseif (str_contains($lower, 'park') || str_contains($lower, 'nature')) {
+                $filters[] = '"leisure"~"park|nature_reserve|garden"';
+                $filters[] = '"natural"~"peak|waterfall|wood"';
+            } elseif (str_contains($lower, 'museum') || str_contains($lower, 'heritage')) {
+                $filters[] = '"tourism"~"museum|gallery"';
+                $filters[] = '"historic"~"monument|memorial|castle|ruins|church|heritage"';
+            } elseif (str_contains($lower, 'shopping') || str_contains($lower, 'nightlife')) {
+                $filters[] = '"shop"~"mall|department_store|souvenir"';
+                $filters[] = '"amenity"~"bar|pub|nightclub|marketplace"';
+            } else {
+                $filters[] = '"tourism"~"attraction|viewpoint|artwork|theme_park|museum"';
+                $filters[] = '"historic"~"."';
+            }
+        }
+
+        return array_values(array_unique($filters));
+    }
+
+    private function resolveOsmPlaceType(array $tags, string $fallback): string
+    {
+        foreach (['tourism', 'amenity', 'leisure', 'historic', 'natural', 'shop'] as $key) {
+            if (! empty($tags[$key])) {
+                return ucwords(str_replace('_', ' ', (string) $tags[$key]));
+            }
+        }
+
+        return $fallback;
+    }
+
+    private function buildOsmDescription(array $tags, string $place): string
+    {
+        if (! empty($tags['description'])) {
+            return (string) $tags['description'];
+        }
+
+        $details = [];
+        if (! empty($tags['cuisine'])) {
+            $details[] = 'Cuisine: '.str_replace(';', ', ', (string) $tags['cuisine']);
+        }
+        if (! empty($tags['opening_hours'])) {
+            $details[] = 'Hours: '.$tags['opening_hours'];
+        }
+        if (! empty($tags['website'])) {
+            $details[] = 'Website: '.$tags['website'];
+        }
+
+        if ($details !== []) {
+            return implode(' • ', $details);
+        }
+
+        $type = $this->resolveOsmPlaceType($tags, $place);
+
+        return "{$type} listed on OpenStreetMap.";
     }
 
     private function catalogItinerary(string $location): array

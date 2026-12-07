@@ -27,8 +27,12 @@ return [
         'key' => env('OPENAI_API_KEY'),
     ],
 
-    'google_maps' => [
-        'key' => env('GOOGLE_MAPS_API_KEY'),
+    'openstreetmap' => [
+        'enabled' => filter_var(env('OSM_PLACES_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'nominatim_url' => rtrim((string) env('OSM_NOMINATIM_URL', 'https://nominatim.openstreetmap.org'), '/'),
+        'overpass_url' => (string) env('OSM_OVERPASS_URL', 'https://overpass-api.de/api/interpreter'),
+        'web_url' => rtrim((string) env('OSM_WEB_URL', 'https://www.openstreetmap.org'), '/'),
+        'user_agent' => (string) env('OSM_USER_AGENT', 'GALA.ai/1.0 (https://gala.ai)'),
     ],
 
     'google_auth' => [

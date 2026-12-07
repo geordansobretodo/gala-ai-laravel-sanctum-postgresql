@@ -174,7 +174,7 @@ class DynamicContentTest extends TestCase
     public function test_planner_fallbacks_use_database_catalog_content(): void
     {
         config()->set('services.openai.key', null);
-        config()->set('services.google_maps.key', null);
+        config()->set('services.openstreetmap.enabled', false);
 
         $planner = app(GalaPlannerService::class);
         $itinerary = $planner->generateItinerary(

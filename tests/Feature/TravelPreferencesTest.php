@@ -131,7 +131,7 @@ class TravelPreferencesTest extends TestCase
         Sanctum::actingAs($user);
 
         config()->set('services.openai.key', 'test-openai-key');
-        config()->set('services.google_maps.key', null);
+        config()->set('services.openstreetmap.enabled', false);
 
         Http::fake([
             'api.openai.com/v1/chat/completions' => Http::response([
